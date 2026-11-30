@@ -21,6 +21,36 @@ describe('Monitoring Tab', () => {
     cy.findByText('Water Monitoring').click();
     cy.findByRole('tab', { name: 'Past Water Conditions' }).click();
 
+    const parentSwitch = () =>
+      cy
+        .findAllByLabelText('Past Water Conditions', { exact: false })
+        .filter(':visible')
+        .filter('input');
+
+    // the parent switch controls every switch in the tab
+    parentSwitch().click({ force: true });
+    cy.findByRole('table', { name: 'Monitoring Location Summary' })
+      .find('[role="switch"]')
+      .each(($switch) => {
+        cy.wrap($switch).should('have.attr', 'aria-checked', 'false');
+      });
+    parentSwitch().click({ force: true });
+    cy.findByRole('table', { name: 'Monitoring Location Summary' })
+      .find('[role="switch"]')
+      .each(($switch) => {
+        cy.wrap($switch).should('have.attr', 'aria-checked', 'true');
+      });
+
+    // turning off every individual switch turns off the parent switch
+    cy.findByRole('table', { name: 'Monitoring Location Summary' })
+      .find('tbody [role="switch"]')
+      .each(($switch) => {
+        const label = $switch.closest('label').text().trim();
+        cy.findByRole('switch', { name: label }).click({ force: true });
+      });
+    parentSwitch().should('have.attr', 'aria-checked', 'false');
+    parentSwitch().click({ force: true });
+
     // click Toggle All Monitoring Locations switch and check that all switches are toggled off
     cy.findByLabelText('All Monitoring Locations').click({
       force: true,
@@ -36,10 +66,13 @@ describe('Monitoring Tab', () => {
     // check that there are no items displayed in accordion
     cy.findByTestId('monitoring-accordion-title').contains('0 of 100');
 
-    // check that clicking the Toggle All switch again toggles all switches back on
-    cy.findByLabelText('All Monitoring Locations').click({
-      force: true,
-    });
+    // switching away and back turns all Past Water Conditions switches on
+    cy.findByRole('tab', { name: 'Current Water Conditions' }).click();
+    cy.findAllByLabelText('Past Water Conditions', { exact: false })
+      .filter(':visible')
+      .filter('input')
+      .should('have.attr', 'aria-checked', 'false');
+    cy.findByRole('tab', { name: 'Past Water Conditions' }).click();
     cy.findByLabelText('All Monitoring Locations').should(
       'have.attr',
       'aria-checked',
@@ -290,6 +323,10 @@ describe('Monitoring Tab', () => {
       .click({
         force: true,
       });
+    cy.findAllByLabelText('Current Water Conditions', { exact: false })
+      .filter(':visible')
+      .filter('input')
+      .should('have.attr', 'aria-checked', 'false');
     cy.findAllByLabelText('USGS Sensors')
       .filter(':visible')
       .should('have.attr', 'aria-checked', 'false');
@@ -308,6 +345,10 @@ describe('Monitoring Tab', () => {
       .should('have.attr', 'aria-checked', 'true');
     cy.findAllByLabelText('Potential Harmful Algal Blooms (HABs)')
       .filter(':visible')
+      .should('have.attr', 'aria-checked', 'true');
+    cy.findAllByLabelText('Current Water Conditions', { exact: false })
+      .filter(':visible')
+      .filter('input')
       .should('have.attr', 'aria-checked', 'true');
   });
 });

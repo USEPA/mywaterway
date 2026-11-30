@@ -1,7 +1,14 @@
 /** @jsxImportSource @emotion/react */
 
 import uniqueId from 'lodash/uniqueId';
-import { useEffect, useCallback, useContext, useMemo, useState } from 'react';
+import {
+  useEffect,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Tabs, TabList, Tab, TabPanels, TabPanel } from '@reach/tabs';
 import { css } from '@emotion/react';
 // components
@@ -157,6 +164,8 @@ function Overview() {
 
   const [permittedDischargersDisplayed, setPermittedDischargersDisplayed] =
     useState(false);
+  const [permittedDischargersToggleCount, setPermittedDischargersToggleCount] =
+    useState(0);
 
   // Syncs the toggles with the visible layers on the map. Mainly
   // used for when the user toggles layers in full screen mode and then
@@ -207,6 +216,7 @@ function Overview() {
       if (!dischargersLayer) return;
       setPermittedDischargersDisplayed(checked);
       updateVisibleLayers({ dischargersLayer: checked });
+      setPermittedDischargersToggleCount((count) => count + 1);
     },
     [dischargersLayer, updateVisibleLayers],
   );
@@ -215,7 +225,9 @@ function Overview() {
     (index) => {
       if (index === 0) handleWaterbodiesToggle(true);
       if (index === 1) handleMonitoringLocationsToggle(true);
-      if (index === 2) handlePermittedDischargersToggle(true);
+      if (index === 2) {
+        handlePermittedDischargersToggle(true);
+      }
     },
     [
       handleMonitoringLocationsToggle,
@@ -350,10 +362,13 @@ function Overview() {
 
             <TabPanel>
               <PermittedDischargersTab
+                permittedDischargersDisplayed={permittedDischargersDisplayed}
                 setPermittedDischargersDisplayed={
                   setPermittedDischargersDisplayed
                 }
+                toggleCount={permittedDischargersToggleCount}
                 totalPermittedDischargers={totalPermittedDischargers}
+                updateVisibleLayers={updateVisibleLayers}
               />
             </TabPanel>
           </TabPanels>
@@ -425,24 +440,27 @@ function MonitoringAndSensorsTab({
 
   const [expandedRows, setExpandedRows] = useState([]);
 
-  // if any of the "USGS Sensors", "Potential Harmful Algal Blooms", or "Past Water Conditions" switches
-  // are turned on, or if all switches are turned off, keep the "Water Monitoring
-  // Locations" switch in sync
-  useEffect(() => {
-    setMonitoringAndSensorsDisplayed(
-      usgsStreamgagesDisplayed || monitoringLocationsDisplayed || cyanDisplayed,
-    );
-  }, [
-    cyanDisplayed,
-    usgsStreamgagesDisplayed,
-    monitoringLocationsDisplayed,
-    setMonitoringAndSensorsDisplayed,
-  ]);
-
   const { streamgages, streamgagesStatus } = useStreamgages();
   const { monitoringLocations, monitoringLocationsStatus } =
     useMonitoringLocations();
   const { cyanWaterbodies, cyanWaterbodiesStatus } = useCyanWaterbodies();
+
+  // Keep the overview switch in sync with enabled switches in this tab.
+  useEffect(() => {
+    setMonitoringAndSensorsDisplayed(
+      (streamgages.length > 0 && usgsStreamgagesDisplayed) ||
+        (monitoringLocations.length > 0 && monitoringLocationsDisplayed) ||
+        (cyanWaterbodies.length > 0 && cyanDisplayed),
+    );
+  }, [
+    cyanDisplayed,
+    cyanWaterbodies.length,
+    monitoringLocations.length,
+    monitoringLocationsDisplayed,
+    setMonitoringAndSensorsDisplayed,
+    streamgages.length,
+    usgsStreamgagesDisplayed,
+  ]);
 
   const allMonitoringAndSensors = [
     ...streamgages,
@@ -1057,8 +1075,11 @@ function sortDischarchers(dischargers, sortBy) {
 }
 
 function PermittedDischargersTab({
+  permittedDischargersDisplayed,
   setPermittedDischargersDisplayed,
+  toggleCount,
   totalPermittedDischargers,
+  updateVisibleLayers,
 }) {
   const { dischargers, dischargersStatus } = useDischargers();
 
@@ -1077,6 +1098,39 @@ function PermittedDischargersTab({
 
   const [permittedDischargersSortedBy, setPermittedDischargersSortedBy] =
     useState('CWPName');
+  const previousToggleCount = useRef(0);
+
+  useEffect(() => {
+    if (
+      toggleCount === previousToggleCount.current ||
+      !dischargerPermitComponents
+    ) {
+      return;
+    }
+    previousToggleCount.current = toggleCount;
+
+    if (
+      Object.values(dischargerPermitComponents).every(
+        (group) => group.toggled === permittedDischargersDisplayed,
+      )
+    ) {
+      return;
+    }
+
+    const updatedGroups = Object.fromEntries(
+      Object.entries(dischargerPermitComponents).map(([key, group]) => [
+        key,
+        { ...group, toggled: permittedDischargersDisplayed },
+      ]),
+    );
+    setAllToggled(permittedDischargersDisplayed);
+    setDischargerPermitComponents(updatedGroups);
+  }, [
+    dischargerPermitComponents,
+    permittedDischargersDisplayed,
+    setDischargerPermitComponents,
+    toggleCount,
+  ]);
 
   // Filter dischargers
   useEffect(() => {
@@ -1166,6 +1220,7 @@ function PermittedDischargersTab({
       updatedGroups[label].toggled = !allToggled;
     }
     setPermittedDischargersDisplayed(!allToggled);
+    updateVisibleLayers({ dischargersLayer: !allToggled });
     setAllToggled((prev) => !prev);
     setDischargerPermitComponents(updatedGroups);
   }, [
@@ -1173,6 +1228,7 @@ function PermittedDischargersTab({
     dischargerPermitComponents,
     setDischargerPermitComponents,
     setPermittedDischargersDisplayed,
+    updateVisibleLayers,
   ]);
 
   const groupToggleHandler = useCallback(
@@ -1198,12 +1254,14 @@ function PermittedDischargersTab({
           .filter((label) => label !== 'All')
           .some((key) => updatedGroups[key].toggled);
         setPermittedDischargersDisplayed(someToggled);
+        updateVisibleLayers({ dischargersLayer: someToggled });
       };
     },
     [
       dischargerPermitComponents,
       setDischargerPermitComponents,
       setPermittedDischargersDisplayed,
+      updateVisibleLayers,
     ],
   );
 
